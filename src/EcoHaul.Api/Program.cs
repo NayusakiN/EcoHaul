@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Azure.Identity;
 using EcoHaul.Api.Endpoints;
 using EcoHaul.Api.Infrastructure;
 using EcoHaul.Application;
@@ -6,6 +7,9 @@ using EcoHaul.Infrastructure;
 using EcoHaul.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
+var vaultUri = builder.Configuration["Azure:KeyVault:Uri"]
+               ?? throw new InvalidOperationException("Azure:KeyVault:Uri is missing.");
+builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), new DefaultAzureCredential());
 
 builder.Services.AddExceptionHandler<RequestBindingExceptionHandler>();
 builder.Services.AddProblemDetails();
