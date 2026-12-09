@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using EcoHaul.Api.Extensions;
 using EcoHaul.Api.Infrastructure;
 using EcoHaul.Application.Abstractions.Messaging;
+using EcoHaul.Application.Photos;
 using EcoHaul.Domain;
 using EcoHaul.Application.Pickups;
 using EcoHaul.Application.Pickups.Collect;
@@ -31,6 +32,9 @@ public static class PickupEndpoints
         group.MapPost("/{id:guid}/schedule", Schedule);
         group.MapPost("/{id:guid}/collect", Collect);
 
+        group.MapPost("/{id:guid}/photos", AddPhoto).DisableAntiforgery();
+        group.MapPut("/{id:guid}/photos/{photoId:guid}", ReplacePhoto).DisableAntiforgery();
+        group.MapGet("/{id:guid}/photos/{photoId:guid}", OpenPhoto);
         return app;
     }
 
@@ -158,6 +162,49 @@ public static class PickupEndpoints
 
         return result.Match(Results.NoContent, CustomResults.Problem);
     }
+    
+    private static async Task<IResult> AddPhoto(
+        [FromHeader(Name = CustomerHeader)] Guid customerId,
+        Guid id,
+        IFormFile file,
+        ICommandHandler<AddPhotoCommand, Guid> handler,
+        CancellationToken cancellationToken)
+    {
+        await using Stream content = file.OpenReadStream();
+        Result<Guid> result = await handler.Handle(
+            new AddPhotoCommand(id, customerId, file.FileName, file.ContentType, content),
+            cancellationToken);
+        return result.Match(
+            photoId => Results.Created($"/pickups/{id}/photos/{photoId}", new PhotoCreated(photoId)),
+            CustomResults.Problem);
+    }
+    private static async Task<IResult> ReplacePhoto(
+        [FromHeader(Name = CustomerHeader)] Guid customerId,
+        Guid id,
+        Guid photoId,
+        IFormFile file,
+        [FromHeader(Name = "If-Match")] string etag,
+        ICommandHandler<ReplacePhotoCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        await using Stream content = file.OpenReadStream();
+        Result result = await handler.Handle(
+            new ReplacePhotoCommand(id, photoId, customerId, etag, file.FileName, file.ContentType, content),
+            cancellationToken);
+        return result.Match(Results.NoContent, CustomResults.Problem);
+    }
+    private static async Task<IResult> OpenPhoto(
+        [FromHeader(Name = CustomerHeader)] Guid customerId,
+        Guid id,
+        Guid photoId,
+        IQueryHandler<OpenPhotoCommand, string> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<string> result = await handler.Handle(
+            new OpenPhotoCommand(id, photoId, customerId),
+            cancellationToken);
+        return result.Match(url => Results.Ok(new PhotoUrl(url)), CustomResults.Problem);
+    }
 }
 
 public sealed record PickupBody(
@@ -173,3 +220,6 @@ public sealed record PatchPickupBody(
     Optional<decimal?> WeightKg,
     Optional<DateOnly?> RequestedOn,
     Optional<string?> Notes);
+
+public sealed record PhotoCreated(Guid Id);
+public sealed record PhotoUrl(string Url);

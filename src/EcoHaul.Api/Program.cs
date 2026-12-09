@@ -9,7 +9,14 @@ using EcoHaul.Infrastructure.Persistence;
 var builder = WebApplication.CreateBuilder(args);
 var vaultUri = builder.Configuration["Azure:KeyVault:Uri"]
                ?? throw new InvalidOperationException("Azure:KeyVault:Uri is missing.");
-builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), new DefaultAzureCredential());
+var credential = builder.Environment.IsDevelopment()
+    ? new DefaultAzureCredential(new DefaultAzureCredentialOptions
+    {
+        ExcludeManagedIdentityCredential = true
+    })
+    : new DefaultAzureCredential();
+
+builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), credential);
 
 builder.Services.AddExceptionHandler<RequestBindingExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -20,7 +27,14 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 });
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(RequireConnectionString(builder.Configuration));
+builder.Services.AddInfrastructure(
+    RequireConnectionString(builder.Configuration),
+    RequireSetting(builder.Configuration, "Azure:Storage:ConnectionString"),
+    RequireSetting(builder.Configuration, "Azure:Storage:Container"));
+
+static string RequireSetting(IConfiguration configuration, string key) =>
+    configuration[key] ?? throw new InvalidOperationException($"Setting '{key}' is missing.");
+
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<EcoHaulDbContext>();
 var app = builder.Build();
