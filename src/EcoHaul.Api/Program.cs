@@ -9,7 +9,14 @@ using EcoHaul.Infrastructure.Persistence;
 var builder = WebApplication.CreateBuilder(args);
 var vaultUri = builder.Configuration["Azure:KeyVault:Uri"]
                ?? throw new InvalidOperationException("Azure:KeyVault:Uri is missing.");
-builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), new DefaultAzureCredential());
+var credential = builder.Environment.IsDevelopment()
+    ? new DefaultAzureCredential(new DefaultAzureCredentialOptions
+    {
+        ExcludeManagedIdentityCredential = true
+    })
+    : new DefaultAzureCredential();
+
+builder.Configuration.AddAzureKeyVault(new Uri(vaultUri), credential);
 
 builder.Services.AddExceptionHandler<RequestBindingExceptionHandler>();
 builder.Services.AddProblemDetails();
